@@ -1,0 +1,95 @@
+
+name: Extract AppStore.app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    name: Extract iOS 27 App Store
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install IPSW extraction toolkit
+        run: |
+          brew install blacktop/tap/ipsw
+          ipsw version
+
+      - name: Find iOS 27.0 firmware
+        id: firmware
+        run: |
+          API="https://api.ipsw.me/v4/device/iPhone14,5?type=ipsw"
+
+          curl -fsSL "$API" -o firmware.json
+
+          URL=$(jq -r \
+            '.firmwares[] | select(.buildid == "24A437") | .url' \
+            firmware.json | head -n 1)
+
+          if [ -z "$URL" ] || [ "$URL" = "null" ]; then
+            echo "iOS 27.0 build 24A437 not found."
+            exit 1
+          fi
+
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Found iOS 27.0 firmware."
+
+      - name: Extract AppStore.app
+        run: |
+          mkdir -p extracted
+
+          ipsw extract \
+            --remote \
+            --files \
+            --ranged \
+            --lookup \
+            --device iPhone14,5 \
+            --pattern '^/(System/)?Applications/AppStore\.app(/|$)' \
+            --output extracted \
+            "${{ steps.firmware.outputs.url }}"
+
+      - name: Verify extraction
+        run: |
+          echo "Searching for AppStore.app..."
+
+          APP=$(find extracted -type d \
+            -name "AppStore.app" -print -quit)
+
+          if [ -z "$APP" ]; then
+            echo "::error::AppStore.app was not extracted."
+            echo "Check firmware image selection and extraction logs."
+            exit 1
+          fi
+
+          echo "Found: $APP"
+
+          if [ ! -f "$APP/Info.plist" ]; then
+            echo "::error::Info.plist missing."
+            exit 1
+          fi
+
+          echo "Extraction verified."
+
+      - name: Package AppStore.app
+        run: |
+          APP=$(find extracted -type d \
+            -name "AppStore.app" -print -quit)
+
+          ditto -c -k --sequesterRsrc \
+            "$APP" AppStore-iOS27.zip
+
+      - name: Upload AppStore.app
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppStore-iOS27-24A437
+          path: AppStore-iOS27.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
