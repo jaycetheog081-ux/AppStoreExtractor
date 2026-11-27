@@ -48,7 +48,6 @@ jobs:
           ipsw extract \
             --remote \
             --files \
-            --ranged \
             --lookup \
             --device iPhone14,5 \
             --pattern '^/(System/)?Applications/AppStore\.app(/|$)' \
@@ -64,7 +63,7 @@ jobs:
 
           if [ -z "$APP" ]; then
             echo "::error::AppStore.app was not extracted."
-            echo "Check firmware image selection and extraction logs."
+            find extracted -maxdepth 5 -print
             exit 1
           fi
 
